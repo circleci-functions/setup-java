@@ -2,7 +2,8 @@
 
 Installs a Java Development Kit (JDK) and makes it the one the rest of the job
 uses: `java`, `javac` and the other JDK tools go on `PATH`, and `JAVA_HOME`
-points at it. It can also cache what Maven, Gradle or Leiningen downloads.
+points at it. It can also install Leiningen, and cache what Maven, Gradle or
+Leiningen downloads.
 
 Use this function instead of the `circleci/maven` and `circleci/gradle` orbs.
 
@@ -166,12 +167,60 @@ new build, the next job downloads it.
 | `--java-package` | `jdk` | `jdk`, `jre`, or a variant such as `jdk+fx`; which ones depends on the distribution |
 | `--architecture` | the machine's | `x64`, `x86`, `aarch64`, `armv7`, `ppc64le`, `ppc64`, `riscv64` or `s390x`. `amd64` and `arm64` work too |
 | `--jdk-file` | | JDK archive to install, with `--distribution jdkfile` |
+| `--lein-version` | | Leiningen release to install, such as `2.13.1`. See [Installing Leiningen](#installing-leiningen) |
 | `--make-default-jdk` | `true` | Make this JDK the one `java`, `javac` and `JAVA_HOME` resolve to. `false` installs it only for toolchains |
 | `--cache` | `true` | Restore the JDK from the job cache, and save it after a download |
 | `--cache-dependencies` | | Also cache what `maven`, `gradle` or `lein` downloads. See [Caching dependencies](#caching-dependencies) |
 | `--cache-dependency-path` | | Build files to key the dependency cache on, instead of the build tool's own |
 | `--cache-path` | | Folders to cache instead of the build tool's own |
 | `--cache-read-only` | `false` | Restore the dependency cache, but do not save it |
+
+## Installing Leiningen
+
+Maven and Gradle projects carry a wrapper that installs the build tool.
+Leiningen has none, so setup-java installs it: `--lein-version` takes an exact
+release and puts `lein` on `PATH`.
+
+```yaml
+jobs:
+  test:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+      - setup-java:
+          with:
+            distribution: temurin
+            java-version: "21"
+            lein-version: "2.13.1"
+            cache-dependencies: lein
+      - run: lein test
+```
+
+setup-java fetches the `lein` script from the release's tag on
+[Codeberg](https://codeberg.org/leiningen/leiningen), where Leiningen is
+published, and fails unless the script names that release. It downloads the
+release's standalone jar from Codeberg, or from GitHub for a release Codeberg
+doesn't have, and checks it against the SHA-256 in the script. It then runs
+`lein version` on the new JDK, so a broken install fails this step.
+
+A release, not a branch, because the script on a branch can change under a
+job. On 1 December 2026 the script on upstream's `stable` branch named release
+2.13.1 but carried 2.12.0's checksum, which broke every job that installed
+Leiningen from it.
+
+The `lein` on `PATH` is a small wrapper that sets `LEIN_JAR` to the jar
+setup-java checked, so Leiningen never downloads a jar of its own. A `LEIN_JAR`
+the job sets itself still wins. Leiningen runs the `java` on `PATH`, which is
+why `--lein-version` needs `--make-default-jdk`.
+
+Leiningen is cached like the JDK, and `--cache=false` turns that off too.
+
+- **Linux and macOS:** `lein` is a bash script, so the machine needs bash. On
+  Alpine, `apk add bash` first; without it the step fails before downloading
+  anything.
+- **Windows:** setup-java installs `lein.bat` for cmd and PowerShell, and
+  `lein` for Git Bash.
 
 ## Caching dependencies
 
@@ -202,8 +251,8 @@ with no build files at all fails the step.
 Gradle's folders follow `$GRADLE_USER_HOME` when it is set.
 
 Leiningen downloads into Maven's local repository, so `lein` caches the same
-folder as `maven`, keyed on `project.clj` instead. setup-java does not install
-Leiningen itself.
+folder as `maven`, keyed on `project.clj` instead. To install Leiningen too,
+see [Installing Leiningen](#installing-leiningen).
 
 | Flag | What it does |
 |------|--------------|

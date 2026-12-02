@@ -3,12 +3,16 @@
 package setupjava_test
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/skip"
@@ -32,19 +36,23 @@ func TestAcceptance_InstallsOntoTheRealPath(t *testing.T) {
 
 	s := sdktest.NewSandbox(t, sdktest.WithLiveCache())
 	bashEnv := filepath.Join(t.TempDir(), "bash_env")
-	install := func(t *testing.T, distribution, version string) string {
+	installWith := func(t *testing.T, distribution, version string, extra ...string) (string, error) {
 		t.Helper()
 		r := runner.New(t, binaryPath,
 			runner.WithUnsafeOSEnvVars(),
 			runner.WithUnsafeAdditionalEnvVars(map[string]string{"BASH_ENV": bashEnv}),
 		)
-		_, err := r.Run(
+		_, err := r.Run(append([]string{
 			"--distribution", distribution,
 			"--java-version", version,
 			"--install-dir", s.InstallDir,
 			"--cache-nonce", s.CacheKeyNonce,
-		)
-		out := r.StdoutString() + r.StderrString()
+		}, extra...)...)
+		return r.StdoutString() + r.StderrString(), err
+	}
+	install := func(t *testing.T, distribution, version string) string {
+		t.Helper()
+		out, err := installWith(t, distribution, version)
 		assert.NilError(t, err, "got: %s", out)
 		return out
 	}
@@ -139,12 +147,69 @@ func TestAcceptance_InstallsOntoTheRealPath(t *testing.T) {
 		}
 	})
 
+	t.Run("Leiningen", func(t *testing.T) {
+		const leinVersion = "2.13.1"
+		out, err := installWith(t, "temurin", acceptanceVersion(), "--lein-version", leinVersion)
+		if reason := noBash(); reason != "" {
+			assert.Assert(t, err != nil && strings.Contains(out, "--lein-version needs bash"),
+				"without bash, setup-java should refuse --lein-version up front; got: %s", out)
+			return
+		}
+		assert.NilError(t, err, "got: %s", out)
+		dir := reported(t, out, `with lein in (.+)$`)
+		t.Logf("setup-java put lein in %s", dir)
+		t.Cleanup(func() {
+			for _, name := range []string{"lein", "lein.bat"} {
+				_ = os.Remove(filepath.Join(dir, name))
+			}
+		})
+
+		want := "Leiningen " + leinVersion + " on Java"
+		shells := map[string][]string{"bash": {"bash", "-c", "lein version"}}
+		if runtime.GOOS == "windows" {
+			shells["PowerShell"] = []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `lein version 2>&1 | ForEach-Object { "$_" }; exit $LASTEXITCODE`}
+			shells["cmd"] = []string{"cmd.exe", "/c", "lein", "version"}
+		}
+		for name, command := range shells {
+			t.Run(name, func(t *testing.T) {
+				if bin, err := exec.LookPath(command[0]); err == nil {
+					t.Logf("%s is %s", command[0], bin)
+				}
+				got, err := laterStepWithin(t, 3*time.Minute, command[0], command[1:]...)
+				assert.NilError(t, err, "%s could not run lein: %s", name, got)
+				assert.Assert(t, strings.Contains(got, want), "%s ran another lein: %s", name, got)
+			})
+		}
+	})
+
 	t.Run("NotIntoADirectoryOwnedByAnotherTool", func(t *testing.T) {
 		for _, part := range strings.Split(filepath.ToSlash(linked), "/") {
 			assert.Assert(t, part != "shims",
 				"a version manager rewrites its shims directory, taking the link with it: %s", linked)
 		}
 	})
+}
+
+// laterStepWithin is sdktest.LaterStep with a deadline, so a command that
+// hangs fails its own subtest, with what it printed, rather than the job.
+func laterStepWithin(t *testing.T, d time.Duration, name string, args ...string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), d)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // the test names the command
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GOROOT=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = env
+	cmd.WaitDelay = 10 * time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		err = fmt.Errorf("still running after %s: %w", d, ctx.Err())
+	}
+	return string(out), err
 }
 
 func samePath(a, b string) bool {
