@@ -3,12 +3,16 @@
 package setupjava_test
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/skip"
@@ -161,17 +165,21 @@ func TestAcceptance_InstallsOntoTheRealPath(t *testing.T) {
 		})
 
 		want := "Leiningen " + leinVersion + " on Java"
+		shells := map[string][]string{"bash": {"bash", "-c", "lein version"}}
 		if runtime.GOOS == "windows" {
-			got, err := sdktest.LaterStep(t, "powershell.exe", "-Command", `lein version 2>&1 | ForEach-Object { "$_" }; exit $LASTEXITCODE`)
-			assert.NilError(t, err, "PowerShell could not run lein: %s", got)
-			assert.Assert(t, strings.Contains(got, want), "PowerShell ran another lein: %s", got)
-			got, err = sdktest.LaterStep(t, "cmd.exe", "/c", "lein", "version")
-			assert.NilError(t, err, "cmd could not run lein: %s", got)
-			assert.Assert(t, strings.Contains(got, want), "cmd ran another lein: %s", got)
+			shells["PowerShell"] = []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `lein version 2>&1 | ForEach-Object { "$_" }; exit $LASTEXITCODE`}
+			shells["cmd"] = []string{"cmd.exe", "/c", "lein", "version"}
 		}
-		got, err := sdktest.LaterStep(t, "bash", "-c", "lein version")
-		assert.NilError(t, err, "bash could not run lein: %s", got)
-		assert.Assert(t, strings.Contains(got, want), "bash ran another lein: %s", got)
+		for name, command := range shells {
+			t.Run(name, func(t *testing.T) {
+				if bin, err := exec.LookPath(command[0]); err == nil {
+					t.Logf("%s is %s", command[0], bin)
+				}
+				got, err := laterStepWithin(t, 3*time.Minute, command[0], command[1:]...)
+				assert.NilError(t, err, "%s could not run lein: %s", name, got)
+				assert.Assert(t, strings.Contains(got, want), "%s ran another lein: %s", name, got)
+			})
+		}
 	})
 
 	t.Run("NotIntoADirectoryOwnedByAnotherTool", func(t *testing.T) {
@@ -180,6 +188,28 @@ func TestAcceptance_InstallsOntoTheRealPath(t *testing.T) {
 				"a version manager rewrites its shims directory, taking the link with it: %s", linked)
 		}
 	})
+}
+
+// laterStepWithin is sdktest.LaterStep with a deadline, so a command that
+// hangs fails its own subtest, with what it printed, rather than the job.
+func laterStepWithin(t *testing.T, d time.Duration, name string, args ...string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), d)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // the test names the command
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GOROOT=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = env
+	cmd.WaitDelay = 10 * time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		err = fmt.Errorf("still running after %s: %w", d, ctx.Err())
+	}
+	return string(out), err
 }
 
 func samePath(a, b string) bool {
