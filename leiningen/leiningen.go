@@ -291,21 +291,27 @@ func writeWrappers(dir string, l Layout) error {
 }
 
 func wrappers(l Layout) map[string]string {
-	sh := fmt.Sprintf(`#!/bin/sh
+	if runtime.GOOS != "windows" {
+		return map[string]string{"lein": fmt.Sprintf(`#!/bin/sh
 # Written by setup-java: runs Leiningen %s with the jar setup-java checked.
 LEIN_JAR="${LEIN_JAR:-%s}"
 export LEIN_JAR
 exec "%s" "$@"
-`, l.Version, filepath.ToSlash(l.Jar()), filepath.ToSlash(l.script("lein")))
-	w := map[string]string{"lein": sh}
-	if runtime.GOOS == "windows" {
-		w["lein.bat"] = strings.ReplaceAll(fmt.Sprintf(`@echo off
+`, l.Version, l.Jar(), l.script("lein"))}
+	}
+	// Git Bash runs lein.bat too: upstream's bash script hangs under it.
+	bat := filepath.Join(l.BinDir(), "lein.bat")
+	return map[string]string{
+		"lein.bat": strings.ReplaceAll(fmt.Sprintf(`@echo off
 rem Written by setup-java: runs Leiningen %s with the jar setup-java checked.
 setlocal
 if not defined LEIN_JAR set "LEIN_JAR=%s"
 call "%s" %%*
 exit /b %%ERRORLEVEL%%
-`, l.Version, l.Jar(), l.script("lein.bat")), "\n", "\r\n")
+`, l.Version, l.Jar(), l.script("lein.bat")), "\n", "\r\n"),
+		"lein": fmt.Sprintf(`#!/bin/sh
+# Written by setup-java: runs Leiningen %s with the jar setup-java checked.
+exec "%s" "$@"
+`, l.Version, filepath.ToSlash(bat)),
 	}
-	return w
 }
