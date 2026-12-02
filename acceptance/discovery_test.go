@@ -32,19 +32,23 @@ func TestAcceptance_InstallsOntoTheRealPath(t *testing.T) {
 
 	s := sdktest.NewSandbox(t, sdktest.WithLiveCache())
 	bashEnv := filepath.Join(t.TempDir(), "bash_env")
-	install := func(t *testing.T, distribution, version string) string {
+	installWith := func(t *testing.T, distribution, version string, extra ...string) (string, error) {
 		t.Helper()
 		r := runner.New(t, binaryPath,
 			runner.WithUnsafeOSEnvVars(),
 			runner.WithUnsafeAdditionalEnvVars(map[string]string{"BASH_ENV": bashEnv}),
 		)
-		_, err := r.Run(
+		_, err := r.Run(append([]string{
 			"--distribution", distribution,
 			"--java-version", version,
 			"--install-dir", s.InstallDir,
 			"--cache-nonce", s.CacheKeyNonce,
-		)
-		out := r.StdoutString() + r.StderrString()
+		}, extra...)...)
+		return r.StdoutString() + r.StderrString(), err
+	}
+	install := func(t *testing.T, distribution, version string) string {
+		t.Helper()
+		out, err := installWith(t, distribution, version)
 		assert.NilError(t, err, "got: %s", out)
 		return out
 	}
@@ -137,6 +141,37 @@ func TestAcceptance_InstallsOntoTheRealPath(t *testing.T) {
 				assert.Assert(t, samePath(ran, home), "a later step runs the JDK at %s, not the %s one at %s", ran, distribution, home)
 			})
 		}
+	})
+
+	t.Run("Leiningen", func(t *testing.T) {
+		const leinVersion = "2.13.1"
+		out, err := installWith(t, "temurin", acceptanceVersion(), "--lein-version", leinVersion)
+		if reason := noBash(); reason != "" {
+			assert.Assert(t, err != nil && strings.Contains(out, "--lein-version needs bash"),
+				"without bash, setup-java should refuse --lein-version up front; got: %s", out)
+			return
+		}
+		assert.NilError(t, err, "got: %s", out)
+		dir := reported(t, out, `with lein in (.+)$`)
+		t.Logf("setup-java put lein in %s", dir)
+		t.Cleanup(func() {
+			for _, name := range []string{"lein", "lein.bat"} {
+				_ = os.Remove(filepath.Join(dir, name))
+			}
+		})
+
+		want := "Leiningen " + leinVersion + " on Java"
+		if runtime.GOOS == "windows" {
+			got, err := sdktest.LaterStep(t, "powershell.exe", "-Command", `lein version 2>&1 | ForEach-Object { "$_" }; exit $LASTEXITCODE`)
+			assert.NilError(t, err, "PowerShell could not run lein: %s", got)
+			assert.Assert(t, strings.Contains(got, want), "PowerShell ran another lein: %s", got)
+			got, err = sdktest.LaterStep(t, "cmd.exe", "/c", "lein", "version")
+			assert.NilError(t, err, "cmd could not run lein: %s", got)
+			assert.Assert(t, strings.Contains(got, want), "cmd ran another lein: %s", got)
+		}
+		got, err := sdktest.LaterStep(t, "bash", "-c", "lein version")
+		assert.NilError(t, err, "bash could not run lein: %s", got)
+		assert.Assert(t, strings.Contains(got, want), "bash ran another lein: %s", got)
 	})
 
 	t.Run("NotIntoADirectoryOwnedByAnotherTool", func(t *testing.T) {

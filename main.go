@@ -18,7 +18,7 @@ import (
 )
 
 type cli struct {
-	Install           installCmd   `cmd:"" default:"withargs" help:"Install a JDK, put java, javac and the other JDK tools on PATH, and set JAVA_HOME. Runs when no command is given."`
+	Install           installCmd   `cmd:"" default:"withargs" help:"Install a JDK, put java, javac and the other JDK tools on PATH, and set JAVA_HOME. Optionally install Leiningen (needs bash on Linux and macOS). Runs when no command is given."`
 	CacheDependencies cacheDepsCmd `cmd:"" name:"cache-dependencies" help:"Cache what a build tool downloads, without installing a JDK: restore it now, and save it at the end of the job if the job succeeds."`
 }
 
@@ -30,7 +30,7 @@ func run(ctx context.Context, client *sdk.Client) error {
 	var flags cli
 	kCtx := kong.Parse(&flags,
 		kong.Name("setup-java"),
-		kong.Description("Install a Java Development Kit, and optionally cache what Maven, Gradle or Leiningen downloads. Use this function instead of the circleci/maven and circleci/gradle orbs."),
+		kong.Description("Install a Java Development Kit and optionally Leiningen, and cache what Maven, Gradle or Leiningen downloads. Use this function instead of the circleci/maven and circleci/gradle orbs."),
 		kong.UsageOnError(),
 		kong.Vars{
 			"distributions":     strings.Join(javadist.Names(), ","),

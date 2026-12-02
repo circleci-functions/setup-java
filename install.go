@@ -33,12 +33,15 @@ type installCmd struct {
 	JdkFile           string   `help:"JDK archive to install (.tar.gz, .tgz or .zip), with --distribution jdkfile." type:"path"`
 	CacheDependencies string   `help:"Also cache what this build tool downloads: ${build_tool_list}. It is restored now, and saved at the end of the job if the job succeeds." enum:"${build_tools}," default:""`
 	depCacheFlags     `embed:""`
+	LeinVersion       string `help:"Leiningen release to install, e.g. 2.13.1. Needs bash on Linux and macOS." example:"2.13.1"`
 	MakeDefaultJdk    bool   `help:"Make this JDK the one java, javac and JAVA_HOME resolve to. Set to false to install it only for build-tool toolchains, which find it through JAVA_HOME_<major>_<ARCH>." default:"true"`
 	Cache             bool   `help:"Restore the JDK from the job cache, and save it after a fresh download. Set to false to disable caching." default:"true"`
 	InstallDir        string `help:"Directory to install JDKs under." default:"~/.cache/setup-java" hidden:""`
 	BinDir            string `help:"Link the JDK tools into this directory instead of discovering one on PATH." type:"path" hidden:""`
 	CacheNonce        string `help:"Partition the JDK cache, so a test run cannot restore an earlier run's install." hidden:""`
 	APIURL            string `name:"api-url" help:"Look builds up under this URL instead of the distribution's own." hidden:""`
+	LeinURL           string `name:"lein-url" help:"Fetch Leiningen from this URL instead of codeberg.org." hidden:""`
+	LeinMirrorURL     string `name:"lein-mirror-url" help:"Fall back to this URL instead of github.com for a Leiningen jar." hidden:""`
 }
 
 type jdk struct {
@@ -82,6 +85,12 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 		jdks = append(jdks, j)
 	}
 
+	// Downloaded before anything goes on PATH, so a failure leaves PATH alone.
+	lein, err := c.installLein(ctx, client, installDir)
+	if err != nil {
+		return err
+	}
+
 	vars := map[string]string{}
 	for _, j := range jdks {
 		vars[javapath.HomeVar(j.major, platform.Arch)] = j.home
@@ -93,6 +102,9 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 		}
 		vars["JAVA_HOME"] = def.home
 		maps.Copy(vars, def.env)
+		if err := c.linkLein(lein, def); err != nil {
+			return err
+		}
 	} else {
 		fmt.Fprintf(os.Stderr, "setup-java: --make-default-jdk=false, so java and JAVA_HOME are left as they were\n")
 	}
@@ -151,7 +163,10 @@ func (c *installCmd) specs() ([]javaversion.Spec, error) {
 				strings.Join(c.JavaVersion, ","), c.JavaVersionFile, spec)
 		}
 	}
-	return specs, c.checkDistribution(specs)
+	if err := c.checkDistribution(specs); err != nil {
+		return nil, err
+	}
+	return specs, c.checkLein()
 }
 
 // fileSpec reads the spec from --java-version-file, checking any distribution
