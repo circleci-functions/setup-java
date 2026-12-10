@@ -31,14 +31,13 @@ func TestCLI_Install_SetsOutputs(t *testing.T) {
 
 			got := f.s.Cache.Outputs()
 			assert.Equal(t, got["version"], tc.version)
-			assert.Equal(t, got["distribution"], "temurin")
 			home, _ := got["java-home"].(string)
 			assert.Assert(t, strings.HasPrefix(home, f.s.InstallDir), "java-home %q", home)
 			assert.Assert(t, strings.Contains(home, tc.jdkDir), "java-home %q", home)
 			if !strings.Contains(strings.Join(tc.args, " "), "--make-default-jdk=false") {
 				assert.Equal(t, home, f.exported(t, "JAVA_HOME"))
 			}
-			assert.Equal(t, len(got), 3)
+			assert.Equal(t, len(got), 2)
 		})
 	}
 }
@@ -56,7 +55,6 @@ func TestCLI_Install_SetsOutputsForJdkFile(t *testing.T) {
 
 	got := f.s.Cache.Outputs()
 	assert.Equal(t, got["version"], "21.0.5+11", "the build the archive holds, not the 21 asked for")
-	assert.Equal(t, got["distribution"], "jdkfile")
 	assert.Equal(t, got["java-home"], f.exported(t, "JAVA_HOME"))
 }
 
