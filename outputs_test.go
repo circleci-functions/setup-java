@@ -15,12 +15,11 @@ func TestSetOutputs(t *testing.T) {
 	srv := sdktest.NewServer(t)
 	j := jdk{version: "21.0.5+11", home: "/home/circleci/.cache/setup-java/temurin-jdk-21.0.5_11-linux-x64-glibc"}
 
-	assert.NilError(t, setOutputs(context.Background(), srv.Client(), "temurin", j))
+	assert.NilError(t, setOutputs(context.Background(), srv.Client(), j))
 
 	assert.Check(t, cmp.DeepEqual(srv.Outputs(), map[string]any{
-		"version":      "21.0.5+11",
-		"java-home":    "/home/circleci/.cache/setup-java/temurin-jdk-21.0.5_11-linux-x64-glibc",
-		"distribution": "temurin",
+		"version":   "21.0.5+11",
+		"java-home": "/home/circleci/.cache/setup-java/temurin-jdk-21.0.5_11-linux-x64-glibc",
 	}))
 }
 
@@ -31,7 +30,7 @@ func TestOutputsAreValid(t *testing.T) {
 
 func TestSetOutputsAreDeclared(t *testing.T) {
 	srv := sdktest.NewServer(t)
-	assert.NilError(t, setOutputs(context.Background(), srv.Client(), "temurin", jdk{version: "21", home: "/jdk"}))
+	assert.NilError(t, setOutputs(context.Background(), srv.Client(), jdk{version: "21", home: "/jdk"}))
 
 	declared := map[string]bool{}
 	for _, o := range outputs {

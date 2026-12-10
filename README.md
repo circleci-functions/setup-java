@@ -308,15 +308,12 @@ a flag of another function. Give the step an `id` and read an output with
 | Output | Type | Set by | Holds |
 |--------|------|--------|-------|
 | `version` | string | `setup-java` | The exact JDK version installed, such as `21.0.5+11`, not the `21`, range or `latest` you asked for |
-| `java-home` | string | `setup-java` | The JDK's home directory, the same value as `JAVA_HOME` |
-| `distribution` | string | `setup-java` | The distribution installed, such as `temurin` |
+| `java-home` | string | `setup-java` | The home directory of the last JDK installed, as a native OS path |
 
-They describe the JDK that `java` and `JAVA_HOME` resolve to. When
-`--java-version` installs several, that is the last one. With
-`make-default-jdk: false` no JDK becomes the default, so they describe the last
-JDK installed. With `--distribution jdkfile`, `distribution` is `jdkfile`, and
-`version` is the version the archive reports. `cache-dependencies` sets no
-outputs.
+They describe the last JDK installed. That is the one `java` and `JAVA_HOME`
+resolve to, unless `make-default-jdk` is `false`, which leaves them as they were.
+With `--distribution jdkfile`, `version` is the version the archive reports.
+`cache-dependencies` sets no outputs.
 
 The version is useful in a cache key:
 

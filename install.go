@@ -114,7 +114,7 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 	if len(deps) > 0 {
 		c.restoreDeps(ctx, client, deps)
 	}
-	return setOutputs(ctx, client, c.Distribution, jdks[len(jdks)-1])
+	return setOutputs(ctx, client, jdks[len(jdks)-1])
 }
 
 // makeDefault puts j's tools on PATH: linked into a directory already on it,
