@@ -46,8 +46,10 @@ type installCmd struct {
 
 type jdk struct {
 	label string
-	major int
-	home  string
+	// version is the exact version installed, as the JDK reports it.
+	version string
+	major   int
+	home    string
 	// env holds the variables, beyond JAVA_HOME, the JDK needs when it is the
 	// default.
 	env map[string]string
@@ -112,7 +114,7 @@ func (c *installCmd) Run(ctx context.Context, client *sdk.Client) error {
 	if len(deps) > 0 {
 		c.restoreDeps(ctx, client, deps)
 	}
-	return nil
+	return setOutputs(ctx, client, jdks[len(jdks)-1])
 }
 
 // makeDefault puts j's tools on PATH: linked into a directory already on it,
@@ -298,6 +300,7 @@ func (c *installCmd) installRelease(ctx context.Context, client *sdk.Client, spe
 		}
 		j.label = v.String()
 	}
+	j.version = j.label
 	return j, nil
 }
 
@@ -309,7 +312,11 @@ func (c *installCmd) installFile(spec javaversion.Spec, platform javadist.Platfo
 		return jdk{}, fmt.Errorf("--jdk-file: %w", err)
 	}
 	major, _ := spec.Major()
-	return jdk{label: spec.String(), major: major, home: javadist.Home(root)}, nil
+	j := jdk{label: spec.String(), version: spec.String(), major: major, home: javadist.Home(root)}
+	if v, err := javadist.ReleaseVersion(j.home); err == nil {
+		j.version = v.String()
+	}
+	return j, nil
 }
 
 // checkRuns runs the installed java, so a JDK built for another libc or

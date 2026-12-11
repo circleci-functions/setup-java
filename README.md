@@ -299,6 +299,36 @@ jobs:
       - run: lein test
 ```
 
+## Outputs
+
+Later steps in the job can read what setup-java installed, in any shell and as
+a flag of another function. Give the step an `id` and read an output with
+`${{ steps.<id>.outputs.<name> }}`. `JAVA_HOME` itself only reaches bash steps.
+
+| Output | Type | Set by | Holds |
+|--------|------|--------|-------|
+| `version` | string | `setup-java` | The exact JDK version installed, such as `21.0.5+11`, not the `21`, range or `latest` you asked for |
+| `java-home` | string | `setup-java` | The home directory of the last JDK installed, as a native OS path |
+
+They describe the last JDK installed. That is the one `java` and `JAVA_HOME`
+resolve to, unless `make-default-jdk` is `false`, which leaves them as they were.
+With `--distribution jdkfile`, `version` is the version the archive reports.
+`cache-dependencies` sets no outputs.
+
+The version is useful in a cache key:
+
+```yaml
+- setup-java:
+    id: java
+    with:
+      distribution: temurin
+      java-version: "21"
+- restore_cache:
+    keys:
+      - build-{{ arch }}-${{ steps.java.outputs.version }}-{{ checksum "pom.xml" }}
+- run: echo "Building with JDK ${{ steps.java.outputs.version }} from ${{ steps.java.outputs.java-home }}"
+```
+
 ## Platform support
 
 setup-java runs on Linux, macOS and Windows.

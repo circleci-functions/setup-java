@@ -38,7 +38,7 @@ func run(ctx context.Context, client *sdk.Client) error {
 			"build_tools":       strings.Join(depcache.Names(), ","),
 			"build_tool_list":   strings.Join(depcache.Names(), " or "),
 		},
-		functionyaml.Embed(),
+		functionyaml.Embed(outputs...),
 	)
 	kCtx.BindTo(ctx, (*context.Context)(nil))
 	kCtx.Bind(client)
